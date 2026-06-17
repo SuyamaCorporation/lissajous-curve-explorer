@@ -1,0 +1,288 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>705. Lissajous Curve Explorer</title>
+<script src="https://cdn.tailwindcss.com"></script>
+</head>
+<body class="bg-slate-900 text-slate-100 min-h-screen">
+<div class="max-w-6xl mx-auto p-4">
+  <header class="mb-4">
+    <h1 class="text-2xl font-bold text-cyan-400">705. Lissajous Curve Explorer</h1>
+    <p class="text-sm text-slate-400">リサージュ曲線 x=A·sin(a·t+δ), y=B·sin(b·t) を可視化</p>
+  </header>
+
+  <div class="grid grid-cols-1 lg:grid-cols-[640px_1fr] gap-4">
+    <section class="bg-slate-800 rounded-lg p-3">
+      <canvas id="canvas" width="600" height="600" class="bg-slate-950 rounded w-full" aria-label="リサージュ曲線描画"></canvas>
+    </section>
+
+    <section class="bg-slate-800 rounded-lg p-4 space-y-4">
+      <div>
+        <label for="a-slider" class="block text-sm">a (x 周波数): <span id="a-val">3</span></label>
+        <input type="range" id="a-slider" min="1" max="20" step="1" value="3" class="w-full" aria-label="a 周波数">
+      </div>
+      <div>
+        <label for="b-slider" class="block text-sm">b (y 周波数): <span id="b-val">2</span></label>
+        <input type="range" id="b-slider" min="1" max="20" step="1" value="2" class="w-full" aria-label="b 周波数">
+      </div>
+      <div>
+        <label for="d-slider" class="block text-sm">δ (位相差): <span id="d-val">0.00</span> rad</label>
+        <input type="range" id="d-slider" min="0" max="6.28" step="0.01" value="0" class="w-full" aria-label="位相差">
+      </div>
+      <div>
+        <label for="A-slider" class="block text-sm">A (x 振幅): <span id="A-val">250</span></label>
+        <input type="range" id="A-slider" min="50" max="280" step="1" value="250" class="w-full" aria-label="x 振幅">
+      </div>
+      <div>
+        <label for="B-slider" class="block text-sm">B (y 振幅): <span id="B-val">250</span></label>
+        <input type="range" id="B-slider" min="50" max="280" step="1" value="250" class="w-full" aria-label="y 振幅">
+      </div>
+
+      <div>
+        <label for="palette" class="block text-sm">配色</label>
+        <select id="palette" class="w-full bg-slate-700 rounded p-1" aria-label="配色選択">
+          <option value="0">Cyan</option>
+          <option value="1">Magenta</option>
+          <option value="2">Amber</option>
+          <option value="3">Lime</option>
+          <option value="4">Rose</option>
+          <option value="5">Rainbow</option>
+        </select>
+      </div>
+
+      <div class="flex flex-wrap gap-2">
+        <button id="anim-btn" class="bg-cyan-600 hover:bg-cyan-500 px-3 py-1 rounded text-sm">アニメ on</button>
+        <button id="overlay-btn" class="bg-purple-600 hover:bg-purple-500 px-3 py-1 rounded text-sm">重ね焼き蓄積</button>
+        <button id="clear-btn" class="bg-slate-600 hover:bg-slate-500 px-3 py-1 rounded text-sm">クリア</button>
+        <button id="export-btn" class="bg-emerald-600 hover:bg-emerald-500 px-3 py-1 rounded text-sm">PNG 出力</button>
+      </div>
+
+      <div>
+        <h3 class="text-sm font-bold mb-1">有名比プリセット</h3>
+        <div id="presets" class="grid grid-cols-4 gap-1 text-xs"></div>
+      </div>
+
+      <div class="text-xs text-slate-400">
+        <p>キーボード: ← → で a 増減 / ↑ ↓ で b 増減 / Space でアニメ切替 / S で保存スロット保存</p>
+      </div>
+
+      <div>
+        <h3 class="text-sm font-bold mb-1">保存スロット (3)</h3>
+        <div id="slots" class="grid grid-cols-3 gap-1 text-xs"></div>
+      </div>
+
+      <div class="bg-slate-900 rounded p-2 text-xs">
+        <h3 class="font-bold mb-1 text-cyan-400">数学メモ</h3>
+        <ul class="space-y-0.5">
+          <li>・a/b 比が有理数 → 閉曲線</li>
+          <li>・a/b 比が無理数 → 矩形を充填</li>
+          <li>・δ = π/2 で円系、δ = 0 で開いた紐</li>
+        </ul>
+      </div>
+    </section>
+  </div>
+</div>
+
+<script>
+(() => {
+  const canvas = document.getElementById('canvas');
+  const ctx = canvas.getContext('2d');
+  const W = canvas.width, H = canvas.height;
+
+  const state = {
+    a: 3, b: 2, delta: 0, A: 250, B: 250,
+    palette: 0, anim: false, overlay: false,
+    animPhase: 0
+  };
+
+  const palettes = [
+    t => `hsl(180, 80%, ${50 + 20*Math.sin(t)}%)`,
+    t => `hsl(300, 80%, ${50 + 20*Math.sin(t)}%)`,
+    t => `hsl(40, 90%, ${50 + 20*Math.sin(t)}%)`,
+    t => `hsl(80, 80%, ${50 + 20*Math.sin(t)}%)`,
+    t => `hsl(350, 80%, ${50 + 20*Math.sin(t)}%)`,
+    t => `hsl(${(t*60)%360}, 80%, 60%)`
+  ];
+
+  const presets = [
+    {label:'1:1', a:1, b:1, d:0},
+    {label:'1:2', a:1, b:2, d:Math.PI/2},
+    {label:'2:3', a:2, b:3, d:Math.PI/4},
+    {label:'3:4', a:3, b:4, d:0},
+    {label:'3:5', a:3, b:5, d:Math.PI/2},
+    {label:'4:5', a:4, b:5, d:0},
+    {label:'5:6', a:5, b:6, d:Math.PI/3},
+    {label:'5:7', a:5, b:7, d:0}
+  ];
+
+  function clear() {
+    ctx.fillStyle = '#020617';
+    ctx.fillRect(0, 0, W, H);
+  }
+
+  function draw() {
+    if (!state.overlay) clear();
+    const cx = W/2, cy = H/2;
+    const steps = 4000;
+    const pal = palettes[state.palette];
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    for (let i = 0; i <= steps; i++) {
+      const t = (i / steps) * Math.PI * 2;
+      const x = cx + state.A * Math.sin(state.a * t + state.delta + state.animPhase);
+      const y = cy + state.B * Math.sin(state.b * t);
+      if (i === 0) ctx.moveTo(x, y);
+      else ctx.lineTo(x, y);
+    }
+    ctx.strokeStyle = pal(state.animPhase);
+    ctx.shadowColor = pal(state.animPhase);
+    ctx.shadowBlur = 4;
+    ctx.stroke();
+    ctx.shadowBlur = 0;
+  }
+
+  function updateLabels() {
+    document.getElementById('a-val').textContent = state.a;
+    document.getElementById('b-val').textContent = state.b;
+    document.getElementById('d-val').textContent = state.delta.toFixed(2);
+    document.getElementById('A-val').textContent = state.A;
+    document.getElementById('B-val').textContent = state.B;
+  }
+
+  function bindSlider(id, key, parser=parseFloat) {
+    const el = document.getElementById(id);
+    el.addEventListener('input', () => {
+      state[key] = parser(el.value);
+      updateLabels();
+      if (!state.anim) draw();
+    });
+  }
+  bindSlider('a-slider', 'a', parseInt);
+  bindSlider('b-slider', 'b', parseInt);
+  bindSlider('d-slider', 'delta');
+  bindSlider('A-slider', 'A', parseInt);
+  bindSlider('B-slider', 'B', parseInt);
+
+  document.getElementById('palette').addEventListener('change', e => {
+    state.palette = parseInt(e.target.value);
+    if (!state.anim) draw();
+  });
+
+  document.getElementById('anim-btn').addEventListener('click', e => {
+    state.anim = !state.anim;
+    e.target.textContent = state.anim ? 'アニメ off' : 'アニメ on';
+    if (state.anim) loop();
+  });
+
+  document.getElementById('overlay-btn').addEventListener('click', () => {
+    state.overlay = !state.overlay;
+  });
+
+  document.getElementById('clear-btn').addEventListener('click', () => {
+    clear();
+  });
+
+  document.getElementById('export-btn').addEventListener('click', () => {
+    const link = document.createElement('a');
+    link.download = `lissajous-${state.a}-${state.b}.png`;
+    link.href = canvas.toDataURL('image/png');
+    link.click();
+  });
+
+  const pcon = document.getElementById('presets');
+  presets.forEach((p, i) => {
+    const btn = document.createElement('button');
+    btn.textContent = p.label;
+    btn.className = 'bg-slate-700 hover:bg-cyan-700 rounded p-1';
+    btn.setAttribute('aria-label', `プリセット ${p.label}`);
+    btn.addEventListener('click', () => {
+      state.a = p.a; state.b = p.b; state.delta = p.d;
+      document.getElementById('a-slider').value = p.a;
+      document.getElementById('b-slider').value = p.b;
+      document.getElementById('d-slider').value = p.d;
+      updateLabels();
+      localStorage.setItem(`app705-lissajous-preset`, JSON.stringify(p));
+      if (!state.anim) draw();
+    });
+    pcon.appendChild(btn);
+  });
+
+  document.addEventListener('keydown', e => {
+    if (e.key === 'ArrowRight') { state.a = Math.min(20, state.a+1); document.getElementById('a-slider').value = state.a; updateLabels(); if(!state.anim) draw(); }
+    else if (e.key === 'ArrowLeft') { state.a = Math.max(1, state.a-1); document.getElementById('a-slider').value = state.a; updateLabels(); if(!state.anim) draw(); }
+    else if (e.key === 'ArrowUp') { state.b = Math.min(20, state.b+1); document.getElementById('b-slider').value = state.b; updateLabels(); if(!state.anim) draw(); }
+    else if (e.key === 'ArrowDown') { state.b = Math.max(1, state.b-1); document.getElementById('b-slider').value = state.b; updateLabels(); if(!state.anim) draw(); }
+    else if (e.code === 'Space') { e.preventDefault(); document.getElementById('anim-btn').click(); }
+  });
+
+  function loop() {
+    if (!state.anim) return;
+    state.animPhase += 0.02;
+    draw();
+    requestAnimationFrame(loop);
+  }
+
+  function renderSlots() {
+    const sc = document.getElementById('slots');
+    sc.innerHTML = '';
+    for (let i = 0; i < 3; i++) {
+      const wrap = document.createElement('div');
+      wrap.className = 'flex flex-col gap-1';
+      const load = document.createElement('button');
+      load.textContent = `読${i+1}`;
+      load.className = 'bg-slate-700 hover:bg-cyan-700 rounded p-1';
+      load.setAttribute('aria-label', `スロット${i+1}読込`);
+      load.addEventListener('click', () => {
+        const data = localStorage.getItem(`app705-lissajous-slot-${i}`);
+        if (!data) return;
+        const s = JSON.parse(data);
+        state.a = s.a; state.b = s.b; state.delta = s.delta;
+        state.A = s.A; state.B = s.B; state.palette = s.palette;
+        document.getElementById('a-slider').value = s.a;
+        document.getElementById('b-slider').value = s.b;
+        document.getElementById('d-slider').value = s.delta;
+        document.getElementById('A-slider').value = s.A;
+        document.getElementById('B-slider').value = s.B;
+        document.getElementById('palette').value = s.palette;
+        updateLabels();
+        if (!state.anim) draw();
+      });
+      const save = document.createElement('button');
+      save.textContent = `保${i+1}`;
+      save.className = 'bg-emerald-700 hover:bg-emerald-600 rounded p-1';
+      save.setAttribute('aria-label', `スロット${i+1}保存`);
+      save.addEventListener('click', () => {
+        localStorage.setItem(`app705-lissajous-slot-${i}`, JSON.stringify({
+          a: state.a, b: state.b, delta: state.delta,
+          A: state.A, B: state.B, palette: state.palette
+        }));
+        save.textContent = `済${i+1}`;
+        setTimeout(() => save.textContent = `保${i+1}`, 800);
+      });
+      wrap.appendChild(load);
+      wrap.appendChild(save);
+      sc.appendChild(wrap);
+    }
+  }
+  renderSlots();
+
+  const saved = localStorage.getItem(`app705-lissajous-preset`);
+  if (saved) {
+    try {
+      const p = JSON.parse(saved);
+      state.a = p.a; state.b = p.b; state.delta = p.d;
+      document.getElementById('a-slider').value = p.a;
+      document.getElementById('b-slider').value = p.b;
+      document.getElementById('d-slider').value = p.d;
+    } catch(_) {}
+  }
+
+  updateLabels();
+  clear();
+  draw();
+})();
+</script>
+</body>
+</html>
